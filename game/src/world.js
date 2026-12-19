@@ -1,5 +1,6 @@
 // GUSTPOST world data: six mail districts, seventy-two sky-rings,
-// twelve named landmarks and one runway finale per route.
+// thirty-six golden mail stars, eighteen gust storm cells, twelve
+// named landmarks and one runway finale per route (150 units).
 // Every ring flips the gust: thread it and the wind that pushed you
 // sideways becomes the slingshot that throws you at the next ring.
 
@@ -31,8 +32,13 @@ export const LANDMARKS = [
 ];
 
 export const RINGS_PER_ROUTE = 12;
+export const STARS_PER_ROUTE = 6;
+export const STORMS_PER_ROUTE = 3;
 export const TOTAL_RINGS = DISTRICTS.length * RINGS_PER_ROUTE;
-export const TOTAL_CONTENT = TOTAL_RINGS + DISTRICTS.length + LANDMARKS.length;
+export const TOTAL_STARS = DISTRICTS.length * STARS_PER_ROUTE;
+export const TOTAL_STORMS = DISTRICTS.length * STORMS_PER_ROUTE;
+export const TOTAL_CONTENT = TOTAL_RINGS + TOTAL_STARS + TOTAL_STORMS
+  + DISTRICTS.length + LANDMARKS.length + DISTRICTS.length;
 
 // Small deterministic hash so every pilot flies the same honest route.
 export function hashNoise(a, b) {
@@ -77,6 +83,41 @@ export function buildRoute(districtIndex) {
       done: false,
     });
   }
+  // Six golden mail stars per route, hung off the racing line between
+  // alternate rings: grabbing one is a deliberate detour for points,
+  // fuel and a combo shield, so the fast line and the rich line differ.
+  const stars = [];
+  for (let i = 0; i < STARS_PER_ROUTE; i++) {
+    const a = rings[i * 2];
+    const b = rings[i * 2 + 1];
+    const side = i % 2 === 0 ? 1 : -1;
+    stars.push({
+      index: i,
+      x: (a.x + b.x) / 2 + Math.cos(a.heading) * 118 * side,
+      y: (a.y + b.y) / 2 + 36,
+      z: (a.z + b.z) / 2 - Math.sin(a.heading) * 118 * side,
+      radius: 46,
+      taken: false,
+    });
+  }
+  // Three gust storm cells per route: dark spinning columns parked
+  // beside later rings. Clip one and it shoves you hard sideways and
+  // rattles the hull; ride its edge clean and it still reads as danger.
+  const storms = [];
+  for (let i = 0; i < STORMS_PER_ROUTE; i++) {
+    const ring = rings[3 + i * 3];
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = ring.x + Math.cos(ring.heading) * 370 * side;
+    const z = ring.z - Math.sin(ring.heading) * 370 * side;
+    storms.push({
+      index: i, x, z,
+      y: terrainHeight(districtIndex, x, z),
+      top: ring.y + 170,
+      radius: 100,
+      spin: side,
+      hit: false,
+    });
+  }
   const runway = {
     x: x + Math.sin(heading) * 1950,
     z: z + Math.cos(heading) * 1950,
@@ -96,7 +137,7 @@ export function buildRoute(districtIndex) {
     y: terrainHeight(districtIndex, d.origin[0], d.origin[1]) + 300,
     heading: d.heading,
   };
-  return { district: d, districtIndex, rings, runway, start };
+  return { district: d, districtIndex, rings, stars, storms, runway, start };
 }
 
 export function districtAt(x, z) {

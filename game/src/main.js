@@ -1,7 +1,7 @@
 // GUSTPOST entry point: input (keyboard + mouse), menu, game loop,
 // autopilot demo, and deterministic screenshot scenes (?shot=1..4).
 
-import { DISTRICTS, TOTAL_RINGS, LANDMARKS } from './world.js';
+import { DISTRICTS, TOTAL_RINGS, TOTAL_STARS, TOTAL_STORMS, LANDMARKS } from './world.js';
 import { newSortie, stepFlight, nextTarget, PHASE, clamp } from './flight.js';
 import { drawScene } from './render.js';
 import { GustAudio } from './audio.js';
@@ -38,9 +38,31 @@ function angleDelta(a, b) {
 // Autopilot demo (key T toggles): steers ring to ring, then lands.
 // It uses the same input shape as a human pilot, nothing privileged.
 let autopilot = false;
+let recovering = false;
 function autopilotInput(s) {
   const landing = s.ringIndex >= 12;
   let target = nextTarget(s);
+  if (!landing) {
+    // Missed-ring recovery: once past the ring's plane without
+    // threading it, fly back to an approach gate behind the ring
+    // instead of orbiting inside the turn circle forever.
+    const ring = s.route.rings[s.ringIndex];
+    const beyond = (s.pos.x - ring.x) * Math.sin(ring.heading)
+      + (s.pos.z - ring.z) * Math.cos(ring.heading);
+    const distRing = Math.hypot(s.pos.x - ring.x, s.pos.z - ring.z);
+    if (beyond > 30 && distRing < 900) recovering = true;
+    if (recovering) {
+      const gate = {
+        x: ring.x - Math.sin(ring.heading) * 560,
+        y: ring.y,
+        z: ring.z - Math.cos(ring.heading) * 560,
+      };
+      // Latch until the gate is reached: flipping target ring/gate
+      // each time the orbit crosses the ring plane orbits forever.
+      if (Math.hypot(s.pos.x - gate.x, s.pos.z - gate.z) < 210) recovering = false;
+      else target = gate;
+    }
+  }
   if (landing) {
     // Fly a proper final: line up on a gate 650m before the threshold,
     // then aim at the strip itself and flare.
@@ -64,7 +86,7 @@ function autopilotInput(s) {
   const dist = Math.hypot(target.x - s.pos.x, target.z - s.pos.z);
   const altError = target.y - s.pos.y;
   const wantSpeed = landing ? 80 : 108;
-  let pitch = clamp(altError / 300, landing ? -0.34 : -0.8, 0.8);
+  let pitch = clamp(altError / 210, landing ? -0.34 : -0.8, 0.8);
   if (landing) {
     // Glide slope: altitude owed to distance from the threshold.
     const r = s.route.runway;
@@ -115,13 +137,15 @@ function showMenu() {
       <h1>GUSTPOST</h1>
       <p class="tag">Every ring flips the wind — thread it and the gust
       that shoved you sideways becomes your slingshot.</p>
-      <p class="counts">${TOTAL_RINGS} sky-rings · ${DISTRICTS.length} districts ·
+      <p class="counts">${TOTAL_RINGS} sky-rings · ${TOTAL_STARS} golden mail stars ·
+      ${TOTAL_STORMS} storm cells · ${DISTRICTS.length} districts ·
       ${LANDMARKS.length} landmarks · 6 runway finales</p>
       <div class="districts">${cards}</div>
       <button id="fly" class="fly">✈ Fly ${DISTRICTS[ui.selected].name}</button>
       <p class="keys">←→ / A D bank &nbsp; ↑↓ / W S pitch &nbsp; mouse steers too<br>
       R/F throttle · SPACE boost · B brake · C cockpit · T autopilot demo · P pause</p>
-      <p class="keys">Thread all 12 rings, then land soft on the strip.
+      <p class="keys">Thread all 12 rings, grab the 6 golden mail stars off the
+      racing line, dodge the storm cells, then land soft on the strip.
       Watch fuel, hull and the stall.</p>
     </div>`;
   overlay.style.display = 'flex';
@@ -155,6 +179,7 @@ function showEnd() {
 
 function startSortie() {
   audio.ensure();
+  recovering = false;
   sortie = newSortie(ui.selected);
   lastRing = 0;
   lastPhase = sortie.phase;
@@ -166,10 +191,10 @@ function startSortie() {
 // placing the plane on approach to a ring or the runway.
 function setupShot(n) {
   const scenes = [
-    { district: 0, ring: 2, back: 350, camera: 'chase' },
-    { district: 4, ring: 5, back: 380, camera: 'chase' },
-    { district: 5, ring: 3, back: 360, camera: 'cockpit' },
-    { district: 3, ring: 12, back: 560, camera: 'chase' },
+    { district: 0, ring: 2, back: 255, camera: 'chase' },
+    { district: 4, ring: 5, back: 270, camera: 'chase' },
+    { district: 5, ring: 3, back: 445, camera: 'cockpit' },
+    { district: 3, ring: 12, back: 520, camera: 'chase' },
   ];
   const scene = scenes[(n - 1) % scenes.length];
   ui.selected = scene.district;
@@ -187,14 +212,30 @@ function setupShot(n) {
   sortie.pos.x = target.x - Math.sin(heading) * scene.back;
   sortie.pos.z = target.z - Math.cos(heading) * scene.back;
   sortie.pos.y = target.y + (scene.ring >= 12 ? 66 : 14);
-  sortie.speed = scene.ring >= 12 ? 76 : 104;
-  sortie.throttle = scene.ring >= 12 ? 0.34 : 0.68;
-  sortie.bank = scene.ring >= 12 ? 0.05 : 0.24;
+  sortie.speed = scene.ring >= 12 ? 76 : 118;
+  sortie.throttle = scene.ring >= 12 ? 0.34 : 0.82;
+  sortie.bank = scene.ring >= 12 ? 0.05 : 0.38;
   sortie.pitch = scene.ring >= 12 ? -0.07 : 0.03;
   sortie.gustDir = scene.ring % 2 === 0 ? 1 : -1;
+  // Pose the instant after a flip: burst, gust power and a real trail
+  // behind the plane, exactly as stepFlight leaves them mid-slingshot.
+  if (scene.ring < 12) {
+    sortie.burst = 0.85;
+    sortie.gustPower = 40;
+    sortie.stars = Math.floor(scene.ring / 2);
+    for (let i = 0; i < sortie.stars; i++) sortie.route.stars[i].taken = true;
+    sortie.trail = [];
+    for (let i = 40; i >= 1; i--) {
+      sortie.trail.push({
+        x: sortie.pos.x - Math.sin(heading) * i * 9 + Math.cos(heading) * Math.sin(i * 0.22) * 14,
+        y: sortie.pos.y - i * 0.7,
+        z: sortie.pos.z - Math.cos(heading) * i * 9 - Math.sin(heading) * Math.sin(i * 0.22) * 14,
+      });
+    }
+  }
   sortie.message = scene.ring >= 12
     ? 'Final approach — grease it onto the strip.'
-    : `Ring ${scene.ring + 1} ahead — thread it, flip the gust!`;
+    : `Threaded! Gust flipped ${sortie.gustDir > 0 ? 'RIGHT' : 'LEFT'} — slingshot at ring ${scene.ring + 1}!`;
   sortie.messageTime = 99;
   ui.screen = 'fly';
   overlay.style.display = 'none';
@@ -297,6 +338,7 @@ window.__gustpost = {
   state() {
     return {
       phase: sortie.phase, ringIndex: sortie.ringIndex, score: sortie.score,
+      stars: sortie.stars, burst: +sortie.burst.toFixed(2),
       fuel: Math.round(sortie.fuel), hull: Math.round(sortie.hull),
       speed: Math.round(sortie.speed), time: Math.round(sortie.time),
       district: sortie.route.district.name, message: sortie.message,

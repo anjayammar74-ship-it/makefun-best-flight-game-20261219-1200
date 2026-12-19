@@ -346,25 +346,254 @@ function drawRings(ctx, s, project, time) {
       }
     }
     const pulse = isNext ? 1 + Math.sin(time * 5) * 0.045 : 1;
+    // Outer halo ring + white core so the target reads at a glance,
+    // even shrunk to contact-sheet size.
+    if (isNext) {
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, radiusPx * 1.16 * pulse, radiusPx * 1.07 * pulse, -s.bank * 0.4, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,122,89,0.85)';
+      ctx.lineWidth = clamp(radiusPx * 0.07, 2, 10);
+      ctx.stroke();
+      // Rotating gust chevrons around the rim point the flip direction.
+      ctx.fillStyle = '#ff7a59';
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4 + time * 1.6 * ring.gust;
+        const cxp = p.x + Math.cos(a) * radiusPx * 1.16;
+        const cyp = p.y + Math.sin(a) * radiusPx * 1.07;
+        ctx.save();
+        ctx.translate(cxp, cyp);
+        ctx.rotate(a + Math.PI / 2 * ring.gust);
+        const cs = clamp(radiusPx * 0.11, 4, 15);
+        ctx.beginPath();
+        ctx.moveTo(0, -cs); ctx.lineTo(cs * 0.8, cs); ctx.lineTo(-cs * 0.8, cs);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
     ctx.beginPath();
     ctx.ellipse(p.x, p.y, radiusPx * pulse, radiusPx * 0.92 * pulse, -s.bank * 0.4, 0, Math.PI * 2);
     ctx.strokeStyle = colour;
     ctx.globalAlpha = ring.done ? 0.45 : 0.96;
-    ctx.lineWidth = clamp(radiusPx * 0.13, 2.5, 17);
+    ctx.lineWidth = clamp(radiusPx * 0.15, 2.5, 19);
     ctx.shadowColor = colour;
-    ctx.shadowBlur = isNext ? 22 : 9;
+    ctx.shadowBlur = isNext ? 26 : 9;
     ctx.stroke();
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
+    if (isNext) {
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, radiusPx * 0.86 * pulse, radiusPx * 0.79 * pulse, -s.bank * 0.4, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = clamp(radiusPx * 0.045, 1.5, 6);
+      ctx.stroke();
+    }
     // Gust chevrons on the ring show which way the wind flips.
-    if (isNext && radiusPx > 26) {
-      ctx.fillStyle = '#12304d';
+    if (isNext && radiusPx > 26 && s.burst <= 0.45) {
       ctx.font = `900 ${clamp(radiusPx * 0.34, 13, 34)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(ring.gust > 0 ? 'GUST →' : '← GUST', p.x, p.y - radiusPx - 10);
+      const label = ring.gust > 0 ? 'GUST FLIPS →' : '← GUST FLIPS';
+      const tw = ctx.measureText(label).width + 30;
+      const ly = p.y - radiusPx * 1.28 - 16;
+      ctx.fillStyle = 'rgba(9,25,42,0.82)';
+      ctx.beginPath();
+      ctx.roundRect(p.x - tw / 2, ly - clamp(radiusPx * 0.34, 13, 34), tw, clamp(radiusPx * 0.34, 13, 34) + 18, 12);
+      ctx.fill();
+      ctx.fillStyle = '#ffd60a';
+      ctx.fillText(label, p.x, ly);
       ctx.font = `800 ${clamp(radiusPx * 0.3, 12, 30)}px system-ui, sans-serif`;
       ctx.fillStyle = '#ffffff';
       ctx.fillText(String(ring.index + 1), p.x, p.y + radiusPx * 0.12);
+    }
+  }
+}
+
+// Twin contrails streaming off the wingtips, brightening into a gold
+// ribbon while the slingshot burst lasts: speed you can see.
+function drawContrails(ctx, s, project) {
+  void project;
+  if (s.trail.length < 4) return;
+  // Ribbons stream from the wingtips toward the viewer, widening and
+  // turning gold while the slingshot burst lasts.
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  const scale = Math.min(w, h) / 1010;
+  const cy = h * 0.74 + Math.sin(s.pitch) * -30;
+  for (const side of [-1, 1]) {
+    const tipX = w / 2 + side * 252 * scale * Math.cos(s.bank * 0.62);
+    const tipY = cy + 40 * scale + side * Math.sin(s.bank * 0.62) * 252 * scale;
+    for (const [width, alpha] of [[15, 0.16], [8, 0.32], [3.5, 0.6]]) {
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.bezierCurveTo(
+        tipX + side * 60 * scale, tipY + h * 0.1,
+        tipX + side * (120 + s.burst * 90) * scale, tipY + h * 0.2,
+        tipX + side * (190 + s.burst * 150) * scale, h + 12,
+      );
+      ctx.strokeStyle = s.burst > 0.15
+        ? `rgba(255,214,10,${alpha + s.burst * 0.25})`
+        : `rgba(255,255,255,${alpha})`;
+      ctx.lineWidth = width * (0.7 + s.burst * 0.7);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+  }
+  // Slingshot shockwave ring expanding from the plane on a flip.
+  if (s.burst > 0.05) {
+    const r = (1 - s.burst) * 340 + 60;
+    ctx.beginPath();
+    ctx.ellipse(ctx.canvas.width / 2, ctx.canvas.height * 0.62, r, r * 0.42, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255,214,10,${s.burst * 0.75})`;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  }
+}
+
+// Golden mail stars: glowing envelope-stars on the rich line.
+function drawMailStars(ctx, s, project, time) {
+  for (const star of s.route.stars) {
+    if (star.taken) continue;
+    const p = project(star.x, star.y + Math.sin(time * 2.4 + star.index) * 8, star.z);
+    if (!p || p.f > 4200) continue;
+    const r = clamp(34 * p.scale, 7, 52);
+    const halo = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, r * 2.1);
+    halo.addColorStop(0, 'rgba(255,224,102,0.85)');
+    halo.addColorStop(1, 'rgba(255,224,102,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(p.x - r * 2.1, p.y - r * 2.1, r * 4.2, r * 4.2);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.sin(time * 1.8 + star.index * 2) * 0.22);
+    ctx.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + k * Math.PI / 5;
+      const rr = k % 2 === 0 ? r : r * 0.48;
+      if (k === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffd60a';
+    ctx.shadowColor = '#ffb703';
+    ctx.shadowBlur = 18;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#b3541e';
+    ctx.lineWidth = Math.max(1.5, r * 0.07);
+    ctx.stroke();
+    ctx.fillStyle = '#12304d';
+    ctx.font = `900 ${Math.max(9, r * 0.62)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('✉', 0, r * 0.24);
+    ctx.restore();
+  }
+}
+
+// Gust storm cells: dark spinning columns with lightning flicker,
+// parked beside later rings so the safe line visibly bends around them.
+function drawStormCells(ctx, s, project, time) {
+  for (const storm of s.route.storms) {
+    const base = project(storm.x, storm.y, storm.z);
+    const top = project(storm.x, storm.top, storm.z);
+    if (!base || !top || base.f > 4600) continue;
+    const wid = clamp(storm.radius * base.scale, 8, 118);
+    const grad = ctx.createLinearGradient(0, top.y, 0, base.y);
+    grad.addColorStop(0, 'rgba(38,44,74,0.78)');
+    grad.addColorStop(0.7, 'rgba(58,64,102,0.6)');
+    grad.addColorStop(1, 'rgba(90,96,140,0.28)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(top.x - wid * 0.55, top.y);
+    for (let k = 1; k <= 6; k++) {
+      const f = k / 6;
+      const sway = Math.sin(time * 2.6 * storm.spin + f * 7 + storm.index) * wid * 0.2 * f;
+      ctx.lineTo(base.x - wid * (0.55 + f * 0.45) + sway, top.y + (base.y - top.y) * f);
+    }
+    for (let k = 6; k >= 0; k--) {
+      const f = k / 6;
+      const sway = Math.sin(time * 2.6 * storm.spin + f * 7 + storm.index) * wid * 0.2 * f;
+      ctx.lineTo(base.x + wid * (0.55 + f * 0.45) + sway, top.y + (base.y - top.y) * f);
+    }
+    ctx.closePath();
+    ctx.fill();
+    // Spiral bands winding down the column.
+    ctx.strokeStyle = 'rgba(190,205,255,0.5)';
+    ctx.lineWidth = Math.max(2, wid * 0.05);
+    for (let band = 0; band < 4; band++) {
+      const f = (band + ((time * 0.35 * storm.spin + storm.index) % 1)) / 4;
+      const yy = top.y + (base.y - top.y) * f;
+      ctx.beginPath();
+      ctx.ellipse(base.x, yy, wid * (0.6 + f * 0.4), wid * 0.16, 0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+    }
+    // Storm cap cloud + occasional lightning.
+    ctx.fillStyle = 'rgba(30,36,64,0.88)';
+    for (const [ox, rr] of [[-0.55, 0.55], [0, 0.78], [0.55, 0.6]]) {
+      ctx.beginPath();
+      ctx.ellipse(top.x + ox * wid, top.y - wid * 0.1, wid * rr, wid * 0.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (Math.sin(time * 7 + storm.index * 13) > 0.93) {
+      ctx.strokeStyle = '#ffe66d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(top.x - wid * 0.22, (top.y + base.y) / 2);
+      ctx.lineTo(top.x + wid * 0.1, (top.y + base.y) / 2 + 14);
+      ctx.lineTo(top.x - wid * 0.3, base.y);
+      ctx.stroke();
+    }
+  }
+}
+
+// Wind streaks racing past the canopy in the gust's direction, plus
+// district weather: snow, dust, lantern embers, sea spray, mist, pollen.
+function drawWindAndWeather(ctx, w, h, s, time) {
+  const dir = s.gustDir;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    const seed = hashNoise(i * 7.3, 2.9);
+    const speed = 0.25 + seed * 0.5 + s.gustPower * 0.012;
+    let fx = (seed + time * speed * dir) % 1;
+    if (fx < 0) fx += 1;
+    const x = fx * w;
+    const y = h * (0.14 + hashNoise(i, 8.1) * 0.62);
+    const len = 34 + seed * 70 + s.gustPower * 1.6;
+    ctx.strokeStyle = s.gustPower > 4
+      ? 'rgba(255,224,102,0.75)' : 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len * dir, y + len * 0.08);
+    ctx.stroke();
+  }
+  const kind = s.route.district.id;
+  const count = kind === 'snow' ? 90 : kind === 'city' ? 46 : 56;
+  for (let i = 0; i < count; i++) {
+    const seed = hashNoise(i * 3.7, 5.3);
+    const fall = kind === 'city' ? -0.03 : 0.1 + seed * 0.14;
+    let fy = (hashNoise(i, 1.7) + time * fall) % 1;
+    if (fy < 0) fy += 1;
+    let fx = (seed + time * 0.045 * dir + Math.sin(time + i) * 0.012) % 1;
+    if (fx < 0) fx += 1;
+    const x = fx * w;
+    const y = fy * h;
+    if (kind === 'snow') {
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath(); ctx.arc(x, y, 2.4 + seed * 2.6, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'mesa') {
+      ctx.fillStyle = 'rgba(214,150,90,0.55)';
+      ctx.beginPath(); ctx.arc(x, y, 2 + seed * 3, 0, Math.PI * 2); ctx.fill();
+    } else if (kind === 'city') {
+      ctx.fillStyle = 'rgba(255,214,120,0.9)';
+      ctx.shadowColor = '#ffb703'; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(x, y, 2.2 + seed * 2, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+    } else if (kind === 'pine') {
+      ctx.fillStyle = 'rgba(180,230,160,0.75)';
+      ctx.beginPath(); ctx.ellipse(x, y, 4, 2, seed * 3, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath(); ctx.arc(x, y, 1.8 + seed * 2, 0, Math.PI * 2); ctx.fill();
     }
   }
 }
@@ -578,8 +807,9 @@ export function drawHud(ctx, w, h, s, ui) {
   const altFt = Math.max(0, Math.round((s.pos.y - terrainHeight(s.districtIndex, s.pos.x, s.pos.z)) * 3.2));
   const speedKt = Math.round(s.speed * 1.15);
   const hdg = headingDegrees(s.heading);
-  // Top instrument strip: altitude, speed, heading always on the HUD.
-  panel(ctx, w / 2 - 330, 14, 660, 74);
+  // Top instrument strip: altitude, speed, heading always on the HUD,
+  // compact so the flying, not the furniture, fills the frame.
+  panel(ctx, w / 2 - 252, 10, 504, 58);
   ctx.textAlign = 'center';
   const cells = [
     ['ALTITUDE', `${altFt} ft`],
@@ -588,73 +818,75 @@ export function drawHud(ctx, w, h, s, ui) {
     ['SCORE', String(s.score)],
   ];
   cells.forEach(([label, value], i) => {
-    const x = w / 2 - 248 + i * 166;
+    const x = w / 2 - 189 + i * 126;
     ctx.fillStyle = '#9fd0ee';
-    ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillText(label, x, 38);
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText(label, x, 28);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 30px system-ui, sans-serif';
-    ctx.fillText(value, x, 72);
+    ctx.font = '900 25px system-ui, sans-serif';
+    ctx.fillText(value, x, 57);
   });
   // Compass tape under the strip.
-  ctx.fillStyle = 'rgba(9,25,42,0.6)';
-  ctx.fillRect(w / 2 - 220, 94, 440, 26);
-  ctx.font = '800 15px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(9,25,42,0.55)';
+  ctx.fillRect(w / 2 - 170, 72, 340, 22);
+  ctx.font = '800 13px system-ui, sans-serif';
   for (let d = -60; d <= 60; d += 15) {
     const deg = ((hdg + d) % 360 + 360) % 360;
-    const x = w / 2 + d * 3.4;
+    const x = w / 2 + d * 2.65;
     ctx.fillStyle = deg % 90 === 0 ? '#ffd60a' : '#cfe8f7';
-    ctx.fillText(deg % 45 === 0 ? compassPoint(deg) : String(Math.round(deg / 10)), x, 113);
+    ctx.fillText(deg % 45 === 0 ? compassPoint(deg) : String(Math.round(deg / 10)), x, 88);
   }
   ctx.fillStyle = '#ffd60a';
   ctx.beginPath();
-  ctx.moveTo(w / 2 - 7, 94); ctx.lineTo(w / 2 + 7, 94); ctx.lineTo(w / 2, 104);
+  ctx.moveTo(w / 2 - 6, 72); ctx.lineTo(w / 2 + 6, 72); ctx.lineTo(w / 2, 81);
   ctx.closePath(); ctx.fill();
 
   // Left: district, cargo, ring pips.
-  panel(ctx, 16, 14, 296, 118);
+  panel(ctx, 12, 10, 248, 104);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd60a';
-  ctx.font = '900 21px system-ui, sans-serif';
-  ctx.fillText(s.route.district.name.toUpperCase(), 32, 44);
+  ctx.font = '900 19px system-ui, sans-serif';
+  ctx.fillText(s.route.district.name.toUpperCase(), 26, 37);
   ctx.fillStyle = '#d7ecf8';
-  ctx.font = '600 15px system-ui, sans-serif';
-  ctx.fillText(`Cargo: ${s.route.district.cargo} · ${s.route.district.weather}`, 32, 68);
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillText(`Cargo: ${s.route.district.cargo} · ${s.route.district.weather}`, 26, 58);
   for (let i = 0; i < 12; i++) {
     ctx.beginPath();
-    ctx.arc(40 + i * 19, 96, 7, 0, Math.PI * 2);
+    ctx.arc(33 + i * 17, 80, 6, 0, Math.PI * 2);
     ctx.fillStyle = i < s.ringIndex ? '#51e07a' : i === s.ringIndex ? '#ffd60a' : 'rgba(255,255,255,0.3)';
     ctx.fill();
   }
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 15px system-ui, sans-serif';
-  ctx.fillText(`RINGS ${s.ringIndex}/12`, 32, 122);
+  ctx.font = '800 14px system-ui, sans-serif';
+  ctx.fillText(`RINGS ${s.ringIndex}/12 · ★ ${s.stars}/6`, 26, 104);
 
   // Right: fuel, hull, throttle, gust direction.
-  panel(ctx, w - 268, 14, 252, 150);
+  panel(ctx, w - 224, 10, 212, 124);
   const bar = (label, frac, colour, y) => {
     ctx.fillStyle = '#d7ecf8';
-    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.font = '700 12px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(label, w - 248, y + 4);
+    ctx.fillText(label, w - 208, y + 4);
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(w - 168, y - 8, 132, 13);
+    ctx.fillRect(w - 136, y - 8, 108, 12);
     ctx.fillStyle = colour;
-    ctx.fillRect(w - 168, y - 8, 132 * clamp(frac, 0, 1), 13);
+    ctx.fillRect(w - 136, y - 8, 108 * clamp(frac, 0, 1), 12);
   };
-  bar('FUEL', s.fuel / 100, s.fuel < 22 ? '#ef476f' : '#51e07a', 42);
-  bar('HULL', s.hull / 100, s.hull < 35 ? '#ef476f' : '#35d3f4', 68);
-  bar('THROTTLE', s.throttle, '#ffd60a', 94);
+  bar('FUEL', s.fuel / 100, s.fuel < 22 ? '#ef476f' : '#51e07a', 34);
+  bar('HULL', s.hull / 100, s.hull < 35 ? '#ef476f' : '#35d3f4', 56);
+  bar('THROTTLE', s.throttle, '#ffd60a', 78);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 19px system-ui, sans-serif';
-  ctx.fillText(s.gustDir > 0 ? 'GUST →→' : '←← GUST', w - 248, 132);
-  ctx.fillStyle = '#9fd0ee';
-  ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText(s.gustPower > 4 ? 'SLINGSHOT!' : 'flips at next ring', w - 138, 132);
+  ctx.font = '900 17px system-ui, sans-serif';
+  ctx.fillText(s.gustDir > 0 ? 'GUST →→' : '←← GUST', w - 208, 108);
+  ctx.fillStyle = s.gustPower > 4 ? '#ffd60a' : '#9fd0ee';
+  ctx.font = '800 13px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(s.gustPower > 4 ? 'SLINGSHOT!' : 'flips at ring', w - 24, 108);
+  ctx.textAlign = 'left';
   if (s.combo > 1) {
     ctx.fillStyle = '#ffd60a';
-    ctx.font = '900 18px system-ui, sans-serif';
-    ctx.fillText(`COMBO ×${s.combo}`, w - 248, 156);
+    ctx.font = '900 16px system-ui, sans-serif';
+    ctx.fillText(`COMBO ×${s.combo}`, w - 208, 128);
   }
 
   // Target arrow + distance, clamped to the screen edge.
@@ -677,6 +909,21 @@ export function drawHud(ctx, w, h, s, ui) {
   ctx.font = '900 16px system-ui, sans-serif';
   ctx.fillText(`${bearing.label} ${Math.round(bearing.distance)}m`, ax, ay + 38);
 
+  // The mechanic, shouted at the moment it happens.
+  if (s.burst > 0.45) {
+    ctx.save();
+    ctx.translate(w / 2, h * 0.195);
+    ctx.rotate(-0.03);
+    ctx.font = '900 40px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(9,25,42,0.85)';
+    const shout = s.gustDir > 0 ? 'GUST FLIPPED → SLINGSHOT!' : '← GUST FLIPPED — SLINGSHOT!';
+    ctx.strokeText(shout, 0, 0);
+    ctx.fillStyle = '#ffd60a';
+    ctx.fillText(shout, 0, 0);
+    ctx.restore();
+  }
   if (s.stall) {
     ctx.fillStyle = 'rgba(200,30,50,0.88)';
     ctx.fillRect(w / 2 - 130, h * 0.2, 260, 44);
@@ -709,8 +956,12 @@ export function drawScene(ctx, w, h, s, ui, time) {
   drawScatter(ctx, s, project);
   drawLandmarks(ctx, s, project);
   drawRunway(ctx, s, project, time);
+  drawStormCells(ctx, s, project, time);
   drawRings(ctx, s, project, time);
+  drawMailStars(ctx, s, project, time);
   drawClouds(ctx, s, project);
+  drawContrails(ctx, s, project);
+  drawWindAndWeather(ctx, w, h, s, time);
   if (ui.camera === 'cockpit') drawCockpit(ctx, w, h, s);
   else drawPlane(ctx, w, h, s, time);
   ctx.restore();

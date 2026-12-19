@@ -21,6 +21,8 @@ export function newSortie(districtIndex) {
     hull: 100,
     score: 0,
     combo: 0,
+    stars: 0,
+    burst: 0,
     ringIndex: 0,
     gustDir: 1,
     gustPower: 0,
@@ -59,6 +61,7 @@ export function stepFlight(s, input, dt) {
   s.time += dt;
   s.messageTime = Math.max(0, s.messageTime - dt);
   s.shake = Math.max(0, s.shake - dt * 2.4);
+  s.burst = Math.max(0, s.burst - dt * 1.5);
 
   s.throttle = clamp(s.throttle + input.throttleDelta * dt * 0.55, 0, 1);
   const targetBank = input.roll * 0.92;
@@ -106,6 +109,7 @@ export function stepFlight(s, input, dt) {
   if (s.trail.length > 90) s.trail.shift();
 
   checkRing(s);
+  checkStarsAndStorms(s, dt);
   checkGround(s, dt);
   return s;
 }
@@ -132,6 +136,7 @@ function checkRing(s) {
     // THE mechanic: the gust reverses and throws you forward.
     s.gustDir = ring.gust;
     s.gustPower = 46;
+    s.burst = 1;
     s.speed = clamp(s.speed + 17, 0, 212);
     s.fuel = Math.min(100, s.fuel + 4);
     if (s.ringIndex >= RINGS_PER_ROUTE) {
@@ -142,6 +147,39 @@ function checkRing(s) {
   } else if (dist < ring.radius * 1.7 && s.combo > 0 && Math.abs(dy) > ring.radius) {
     // Brushing past a ring without threading it breaks the combo.
     s.combo = 0;
+  }
+}
+
+// Golden mail stars reward the rich line; storm cells punish clipping
+// the dark columns beside later rings with a sideways shove and hull
+// rattle. Both are real route content, placed by buildRoute.
+function checkStarsAndStorms(s, dt) {
+  for (const star of s.route.stars) {
+    if (star.taken) continue;
+    const dist = Math.hypot(s.pos.x - star.x, s.pos.y - star.y, s.pos.z - star.z);
+    if (dist < star.radius) {
+      star.taken = true;
+      s.stars += 1;
+      s.score += 150;
+      s.fuel = Math.min(100, s.fuel + 6);
+      s.burst = Math.max(s.burst, 0.7);
+      say(s, `Golden mail star ${s.stars}/6! +150, fuel topped.`);
+    }
+  }
+  for (const storm of s.route.storms) {
+    const dist = Math.hypot(s.pos.x - storm.x, s.pos.z - storm.z);
+    if (dist < storm.radius && s.pos.y < storm.top) {
+      const away = Math.atan2(s.pos.x - storm.x, s.pos.z - storm.z);
+      s.pos.x += Math.sin(away) * 72 * dt;
+      s.pos.z += Math.cos(away) * 72 * dt;
+      s.shake = Math.max(s.shake, 0.55);
+      if (!storm.hit) {
+        storm.hit = true;
+        s.hull = Math.max(0, s.hull - 8);
+        s.combo = 0;
+        say(s, 'Storm cell! Shoved sideways, hull rattled, combo gone.');
+      }
+    }
   }
 }
 
