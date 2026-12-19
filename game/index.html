@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GUSTPOST — every ring flips the wind</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #7ec8f2;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #sky { display: block; }
+  #overlay { position: fixed; inset: 0; display: flex; align-items: center;
+    justify-content: center; background: rgba(8, 26, 46, 0.34); z-index: 5; }
+  .card { max-width: 860px; width: min(92vw, 860px); text-align: center;
+    background: rgba(10, 30, 52, 0.88); color: #eaf6ff; border-radius: 22px;
+    padding: 26px 34px 22px; box-shadow: 0 24px 70px rgba(0,0,0,0.45);
+    border: 2px solid rgba(255, 214, 10, 0.65); }
+  .card h1 { margin: 0; font-size: 58px; letter-spacing: 6px; color: #ffd60a;
+    text-shadow: 0 4px 0 #b3541e; }
+  .tag { font-size: 19px; margin: 8px auto 4px; max-width: 640px; }
+  .counts { color: #9fd0ee; font-weight: 700; margin: 6px 0 14px; }
+  .districts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .district { display: flex; flex-direction: column; gap: 2px; text-align: left;
+    padding: 12px 14px; border-radius: 14px; cursor: pointer; font-size: 14px;
+    background: rgba(255,255,255,0.09); color: #eaf6ff;
+    border: 2px solid rgba(255,255,255,0.22); }
+  .district strong { font-size: 16px; }
+  .district span { color: #b9d9ee; }
+  .district:hover { border-color: #ffd60a; }
+  .district.picked { background: rgba(255, 214, 10, 0.2); border-color: #ffd60a; }
+  .fly { margin-top: 16px; font-size: 21px; font-weight: 900; cursor: pointer;
+    padding: 13px 34px; border-radius: 999px; border: 0;
+    background: #ffd60a; color: #12304d; box-shadow: 0 6px 0 #b3541e; }
+  .fly:hover { filter: brightness(1.07); }
+  .fly.ghost { background: transparent; color: #ffd60a;
+    border: 2px solid #ffd60a; box-shadow: none; margin-left: 10px; }
+  .keys { color: #b9d9ee; font-size: 14px; line-height: 1.55; margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div id="overlay"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
