@@ -1,7 +1,7 @@
 // GUSTPOST entry point: input (keyboard + mouse), menu, game loop,
 // autopilot demo, and deterministic screenshot scenes (?shot=1..4).
 
-import { DISTRICTS, TOTAL_RINGS, TOTAL_STARS, TOTAL_STORMS, LANDMARKS } from './world.js';
+import { DISTRICTS, TOTAL_RINGS, TOTAL_STARS, TOTAL_STORMS, TOTAL_DROPS, LANDMARKS } from './world.js';
 import { newSortie, stepFlight, nextTarget, PHASE, clamp } from './flight.js';
 import { drawScene } from './render.js';
 import { GustAudio } from './audio.js';
@@ -94,12 +94,16 @@ function autopilotInput(s) {
     const desiredY = along > 430 ? r.y + 210 : r.y + Math.max(0, -along) * 0.11 - 8;
     pitch = clamp((desiredY - s.pos.y) / 140, -0.55, 0.55);
   }
+  // Autopilot drops a parcel when passing over an undelivered bullseye.
+  const drop = s.parcels > 0 && s.falling.length === 0 && s.route.drops.some((d) => !d.done
+    && Math.hypot(s.pos.x - d.x, s.pos.z - d.z) < 165);
   return {
     roll: clamp(turn * 1.5, landing ? -0.62 : -1, landing ? 0.62 : 1),
     pitch,
     throttleDelta: s.speed < wantSpeed ? 1 : -1,
     brake: landing && dist < 650 && s.speed > 92,
     boost: false,
+    drop,
   };
 }
 
@@ -121,6 +125,7 @@ function humanInput() {
     roll, pitch, throttleDelta,
     brake: keys.has('b'),
     boost: keys.has(' '),
+    drop: keys.has('x'),
   };
 }
 
@@ -130,23 +135,23 @@ function showMenu() {
     <button class="district ${i === ui.selected ? 'picked' : ''}" data-district="${i}">
       <strong>${i + 1}. ${d.name}</strong>
       <span>${d.cargo} · ${d.weather}</span>
-      <span>12 rings → runway</span>
+      <span>12 rings · 4 parcel drops → runway</span>
     </button>`).join('');
   overlay.innerHTML = `
     <div class="card">
       <h1>GUSTPOST</h1>
       <p class="tag">Every ring flips the wind — thread it and the gust
       that shoved you sideways becomes your slingshot.</p>
-      <p class="counts">${TOTAL_RINGS} sky-rings · ${TOTAL_STARS} golden mail stars ·
-      ${TOTAL_STORMS} storm cells · ${DISTRICTS.length} districts ·
-      ${LANDMARKS.length} landmarks · 6 runway finales</p>
+      <p class="counts">${TOTAL_RINGS} sky-rings · ${TOTAL_DROPS} parcel-drop bullseyes ·
+      ${TOTAL_STARS} golden mail stars · ${TOTAL_STORMS} storm cells ·
+      ${DISTRICTS.length} districts · ${LANDMARKS.length} landmarks · 6 runway finales</p>
       <div class="districts">${cards}</div>
       <button id="fly" class="fly">✈ Fly ${DISTRICTS[ui.selected].name}</button>
       <p class="keys">←→ / A D bank &nbsp; ↑↓ / W S pitch &nbsp; mouse steers too<br>
-      R/F throttle · SPACE boost · B brake · C cockpit · T autopilot demo · P pause</p>
-      <p class="keys">Thread all 12 rings, grab the 6 golden mail stars off the
-      racing line, dodge the storm cells, then land soft on the strip.
-      Watch fuel, hull and the stall.</p>
+      R/F throttle · SPACE boost · B brake · <strong>X drop parcel</strong> · C cockpit · T autopilot · P pause</p>
+      <p class="keys">Thread all 12 rings, drop your 4 parcels on the red bullseyes
+      (the gust drifts them — drop upwind), grab the 6 golden mail stars off the
+      racing line, dodge the storm funnels, then land soft on the strip.</p>
     </div>`;
   overlay.style.display = 'flex';
   overlay.querySelectorAll('[data-district]').forEach((el) => {
@@ -167,6 +172,7 @@ function showEnd() {
       <h1>${won ? '📬 DELIVERED!' : '💥 DOWN'}</h1>
       <p class="tag">${sortie.landingGrade}</p>
       <p class="counts">Score ${sortie.score} · rings ${sortie.ringIndex}/12 ·
+      drops ${sortie.dropsDone}/4 · stars ${sortie.stars}/6 ·
       fuel ${Math.round(sortie.fuel)}% · hull ${Math.round(sortie.hull)}% ·
       ${Math.round(sortie.time)}s over ${sortie.route.district.name}</p>
       <button id="again" class="fly">Fly it again</button>
@@ -232,6 +238,25 @@ function setupShot(n) {
         z: sortie.pos.z - Math.cos(heading) * i * 9 - Math.sin(heading) * Math.sin(i * 0.22) * 14,
       });
     }
+  }
+  // Pose the parcel mechanic too: one bullseye already delivered and
+  // a parcel under its parachute ahead-below the plane, drifting with
+  // the gust exactly as stepParcels leaves it.
+  if (scene.ring < 12) {
+    sortie.route.drops[0].done = true;
+    sortie.dropsDone = 1;
+    sortie.parcels = 2;
+    sortie.falling = [{
+      x: sortie.pos.x + Math.sin(heading) * 235 + Math.cos(heading) * 95,
+      y: sortie.pos.y - 92,
+      z: sortie.pos.z + Math.cos(heading) * 235 - Math.sin(heading) * 95,
+      vx: 0, vz: 0, vy: -30,
+    }];
+  }
+  if (scene.ring >= 12) {
+    sortie.route.drops.forEach((d, i) => { d.done = i < 3; });
+    sortie.dropsDone = 3;
+    sortie.parcels = 0;
   }
   sortie.message = scene.ring >= 12
     ? 'Final approach — grease it onto the strip.'
@@ -338,7 +363,7 @@ window.__gustpost = {
   state() {
     return {
       phase: sortie.phase, ringIndex: sortie.ringIndex, score: sortie.score,
-      stars: sortie.stars, burst: +sortie.burst.toFixed(2),
+      stars: sortie.stars, dropsDone: sortie.dropsDone, parcels: sortie.parcels, burst: +sortie.burst.toFixed(2),
       fuel: Math.round(sortie.fuel), hull: Math.round(sortie.hull),
       speed: Math.round(sortie.speed), time: Math.round(sortie.time),
       district: sortie.route.district.name, message: sortie.message,

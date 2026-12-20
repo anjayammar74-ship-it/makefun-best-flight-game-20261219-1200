@@ -1,6 +1,7 @@
 // GUSTPOST world data: six mail districts, seventy-two sky-rings,
-// thirty-six golden mail stars, eighteen gust storm cells, twelve
-// named landmarks and one runway finale per route (150 units).
+// thirty-six golden mail stars, eighteen gust storm cells, twenty-four
+// parcel-drop bullseyes, twelve named landmarks and one runway finale
+// per route (174 units).
 // Every ring flips the gust: thread it and the wind that pushed you
 // sideways becomes the slingshot that throws you at the next ring.
 
@@ -34,11 +35,13 @@ export const LANDMARKS = [
 export const RINGS_PER_ROUTE = 12;
 export const STARS_PER_ROUTE = 6;
 export const STORMS_PER_ROUTE = 3;
+export const DROPS_PER_ROUTE = 4;
 export const TOTAL_RINGS = DISTRICTS.length * RINGS_PER_ROUTE;
 export const TOTAL_STARS = DISTRICTS.length * STARS_PER_ROUTE;
 export const TOTAL_STORMS = DISTRICTS.length * STORMS_PER_ROUTE;
+export const TOTAL_DROPS = DISTRICTS.length * DROPS_PER_ROUTE;
 export const TOTAL_CONTENT = TOTAL_RINGS + TOTAL_STARS + TOTAL_STORMS
-  + DISTRICTS.length + LANDMARKS.length + DISTRICTS.length;
+  + TOTAL_DROPS + DISTRICTS.length + LANDMARKS.length + DISTRICTS.length;
 
 // Small deterministic hash so every pilot flies the same honest route.
 export function hashNoise(a, b) {
@@ -118,6 +121,24 @@ export function buildRoute(districtIndex) {
       hit: false,
     });
   }
+  // Four parcel-drop bullseyes per route, on the ground beside rings
+  // 2, 5, 8 and 11: press X overhead, the parcel parachutes down and
+  // drifts with the gust, so the flip you just took decides the drop.
+  const drops = [];
+  const hamlets = ['Postbox Hollow', 'Stamp Ford', 'Parcel Pier', 'Letter Lane'];
+  for (let i = 0; i < DROPS_PER_ROUTE; i++) {
+    const ring = rings[1 + i * 3];
+    const side = i % 2 === 0 ? 1 : -1;
+    const x = ring.x + Math.cos(ring.heading) * 60 * side;
+    const z = ring.z - Math.sin(ring.heading) * 60 * side;
+    drops.push({
+      index: i, x, z,
+      y: terrainHeight(districtIndex, x, z),
+      radius: 150,
+      name: hamlets[i],
+      done: false,
+    });
+  }
   const runway = {
     x: x + Math.sin(heading) * 1950,
     z: z + Math.cos(heading) * 1950,
@@ -137,7 +158,7 @@ export function buildRoute(districtIndex) {
     y: terrainHeight(districtIndex, d.origin[0], d.origin[1]) + 300,
     heading: d.heading,
   };
-  return { district: d, districtIndex, rings, stars, storms, runway, start };
+  return { district: d, districtIndex, rings, stars, storms, drops, runway, start };
 }
 
 export function districtAt(x, z) {

@@ -76,6 +76,19 @@ function drawSky(ctx, w, h, s, time) {
   ctx.lineTo(0, h);
   ctx.closePath();
   ctx.fill();
+  // Layered distant peaks so the horizon has depth, not a flat band.
+  ctx.fillStyle = 'rgba(90,120,160,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(0, horizon + 30);
+  for (let x = 0; x <= w; x += 46) {
+    const peak = Math.abs(Math.sin(x * 0.006 + s.heading * 2.2)) * 74
+      + Math.abs(Math.sin(x * 0.017 + 1.7)) * 30;
+    ctx.lineTo(x, horizon + 26 - peak);
+  }
+  ctx.lineTo(w, horizon + 34);
+  ctx.lineTo(0, horizon + 34);
+  ctx.closePath();
+  ctx.fill();
   // Sun with a warm halo, fixed to the heading so turns feel real.
   const sunAngle = ((0.9 - s.heading) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
   const sunX = w / 2 + sunAngle * w * 0.42;
@@ -131,6 +144,30 @@ function drawTerrain(ctx, w, h, s, project) {
       poly(ctx, corners, d.fog);
       ctx.globalAlpha = 1;
     }
+    // Near-cell surface detail: field furrows, wave glints, street
+    // grid, snow sparkle — the ground stops reading as flat facets.
+    if (c.dist < 1500) {
+      const cxp = (corners[0].x + corners[2].x) / 2;
+      const cyp = (corners[0].y + corners[2].y) / 2;
+      const sz = Math.abs(corners[2].x - corners[0].x);
+      const seed = hashNoise(c.x * 0.03, c.z * 0.03);
+      ctx.strokeStyle = d.id === 'city' ? 'rgba(255,220,140,0.5)'
+        : d.id === 'coast' && midH < 3 ? 'rgba(255,255,255,0.34)'
+        : 'rgba(0,0,0,0.16)';
+      ctx.lineWidth = 1.4;
+      for (let k = -1; k <= 1; k++) {
+        ctx.beginPath();
+        ctx.moveTo(cxp - sz * 0.42, cyp + k * sz * 0.16 + seed * 4);
+        ctx.lineTo(cxp + sz * 0.42, cyp + k * sz * 0.16 - seed * 4);
+        ctx.stroke();
+      }
+      if (d.id === 'snow' || (d.id === 'coast' && midH < 3)) {
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.beginPath();
+        ctx.arc(cxp + (seed - 0.5) * sz * 0.6, cyp + (hashNoise(c.z, c.x) - 0.5) * sz * 0.3, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
   void w; void h;
 }
@@ -173,6 +210,7 @@ function drawScatter(ctx, s, project) {
         }
       }
     } else if (d.id === 'mesa') {
+      // Flat-top butte with rock strata bands and a lit face.
       ctx.fillStyle = '#a85f38';
       ctx.beginPath();
       ctx.moveTo(it.p.x - wid, it.p.y);
@@ -181,6 +219,22 @@ function drawScatter(ctx, s, project) {
       ctx.lineTo(it.p.x + wid, it.p.y);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = 'rgba(255,205,150,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(it.p.x, it.p.y);
+      ctx.lineTo(it.p.x + wid * 0.55, it.p.y - hgt);
+      ctx.lineTo(it.p.x + wid, it.p.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(110,55,25,0.6)';
+      ctx.lineWidth = Math.max(1, hgt * 0.035);
+      for (const f of [0.3, 0.55, 0.8]) {
+        const yy = it.p.y - hgt * f;
+        const ww = wid * (1 - f * 0.42);
+        ctx.beginPath(); ctx.moveTo(it.p.x - ww, yy); ctx.lineTo(it.p.x + ww, yy); ctx.stroke();
+      }
+      ctx.fillStyle = '#e8bd82';
+      ctx.fillRect(it.p.x - wid * 0.55, it.p.y - hgt - Math.max(2, hgt * 0.05), wid * 1.1, Math.max(2, hgt * 0.05));
     } else {
       // Pine / palm / snow fir: trunk plus layered canopy.
       ctx.fillStyle = '#6b4a2f';
@@ -351,19 +405,19 @@ function drawRings(ctx, s, project, time) {
     if (isNext) {
       ctx.beginPath();
       ctx.ellipse(p.x, p.y, radiusPx * 1.16 * pulse, radiusPx * 1.07 * pulse, -s.bank * 0.4, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255,122,89,0.85)';
-      ctx.lineWidth = clamp(radiusPx * 0.07, 2, 10);
+      ctx.strokeStyle = 'rgba(255,122,89,0.6)';
+      ctx.lineWidth = clamp(radiusPx * 0.04, 1.5, 6);
       ctx.stroke();
       // Rotating gust chevrons around the rim point the flip direction.
       ctx.fillStyle = '#ff7a59';
-      for (let k = 0; k < 8; k++) {
-        const a = k * Math.PI / 4 + time * 1.6 * ring.gust;
+      for (let k = 0; k < 6; k++) {
+        const a = k * Math.PI / 3 + time * 1.6 * ring.gust;
         const cxp = p.x + Math.cos(a) * radiusPx * 1.16;
         const cyp = p.y + Math.sin(a) * radiusPx * 1.07;
         ctx.save();
         ctx.translate(cxp, cyp);
         ctx.rotate(a + Math.PI / 2 * ring.gust);
-        const cs = clamp(radiusPx * 0.11, 4, 15);
+        const cs = clamp(radiusPx * 0.08, 3, 11);
         ctx.beginPath();
         ctx.moveTo(0, -cs); ctx.lineTo(cs * 0.8, cs); ctx.lineTo(-cs * 0.8, cs);
         ctx.closePath();
@@ -488,48 +542,68 @@ function drawMailStars(ctx, s, project, time) {
   }
 }
 
-// Gust storm cells: dark spinning columns with lightning flicker,
-// parked beside later rings so the safe line visibly bends around them.
+// Gust storm cells: translucent spinning funnels with debris and a
+// rain shaft — danger you can see through, not a solid chimney.
 function drawStormCells(ctx, s, project, time) {
   for (const storm of s.route.storms) {
     const base = project(storm.x, storm.y, storm.z);
     const top = project(storm.x, storm.top, storm.z);
     if (!base || !top || base.f > 4600) continue;
-    const wid = clamp(storm.radius * base.scale, 8, 118);
+    const wid = clamp(storm.radius * base.scale, 8, 104);
+    // Rain shaft behind the funnel.
+    ctx.fillStyle = 'rgba(120,140,190,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(top.x - wid * 1.15, top.y + 6);
+    ctx.lineTo(top.x + wid * 1.15, top.y + 6);
+    ctx.lineTo(base.x + wid * 0.8, base.y);
+    ctx.lineTo(base.x - wid * 0.8, base.y);
+    ctx.closePath();
+    ctx.fill();
+    // Funnel: wide at the cloud, narrow at the ground, translucent.
     const grad = ctx.createLinearGradient(0, top.y, 0, base.y);
-    grad.addColorStop(0, 'rgba(38,44,74,0.78)');
-    grad.addColorStop(0.7, 'rgba(58,64,102,0.6)');
-    grad.addColorStop(1, 'rgba(90,96,140,0.28)');
+    grad.addColorStop(0, 'rgba(52,60,96,0.55)');
+    grad.addColorStop(0.6, 'rgba(84,94,140,0.38)');
+    grad.addColorStop(1, 'rgba(130,140,180,0.22)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(top.x - wid * 0.55, top.y);
+    ctx.moveTo(top.x - wid * 0.72, top.y);
     for (let k = 1; k <= 6; k++) {
       const f = k / 6;
-      const sway = Math.sin(time * 2.6 * storm.spin + f * 7 + storm.index) * wid * 0.2 * f;
-      ctx.lineTo(base.x - wid * (0.55 + f * 0.45) + sway, top.y + (base.y - top.y) * f);
+      const sway = Math.sin(time * 2.6 * storm.spin + f * 7 + storm.index) * wid * 0.16 * f;
+      ctx.lineTo(base.x - wid * (0.72 - f * 0.46) + sway, top.y + (base.y - top.y) * f);
     }
     for (let k = 6; k >= 0; k--) {
       const f = k / 6;
-      const sway = Math.sin(time * 2.6 * storm.spin + f * 7 + storm.index) * wid * 0.2 * f;
-      ctx.lineTo(base.x + wid * (0.55 + f * 0.45) + sway, top.y + (base.y - top.y) * f);
+      const sway = Math.sin(time * 2.6 * storm.spin + f * 7 + storm.index) * wid * 0.16 * f;
+      ctx.lineTo(base.x + wid * (0.72 - f * 0.46) + sway, top.y + (base.y - top.y) * f);
     }
     ctx.closePath();
     ctx.fill();
-    // Spiral bands winding down the column.
-    ctx.strokeStyle = 'rgba(190,205,255,0.5)';
-    ctx.lineWidth = Math.max(2, wid * 0.05);
-    for (let band = 0; band < 4; band++) {
-      const f = (band + ((time * 0.35 * storm.spin + storm.index) % 1)) / 4;
+    // Spiral bands + orbiting debris.
+    ctx.strokeStyle = 'rgba(205,220,255,0.65)';
+    ctx.lineWidth = Math.max(2, wid * 0.045);
+    for (let band = 0; band < 5; band++) {
+      const f = (band + ((time * 0.4 * storm.spin + storm.index) % 1)) / 5;
       const yy = top.y + (base.y - top.y) * f;
       ctx.beginPath();
-      ctx.ellipse(base.x, yy, wid * (0.6 + f * 0.4), wid * 0.16, 0, 0.15, Math.PI - 0.15);
+      ctx.ellipse(base.x, yy, wid * (0.74 - f * 0.44), wid * 0.13, 0, 0.15, Math.PI - 0.15);
       ctx.stroke();
     }
-    // Storm cap cloud + occasional lightning.
-    ctx.fillStyle = 'rgba(30,36,64,0.88)';
-    for (const [ox, rr] of [[-0.55, 0.55], [0, 0.78], [0.55, 0.6]]) {
+    ctx.fillStyle = 'rgba(60,52,40,0.8)';
+    for (let k = 0; k < 9; k++) {
+      const a = time * 3.4 * storm.spin + k * 2.4 + storm.index;
+      const f = 0.25 + hashNoise(k, storm.index * 7) * 0.65;
+      const yy = top.y + (base.y - top.y) * f;
       ctx.beginPath();
-      ctx.ellipse(top.x + ox * wid, top.y - wid * 0.1, wid * rr, wid * 0.3, 0, 0, Math.PI * 2);
+      ctx.arc(base.x + Math.cos(a) * wid * (0.8 - f * 0.4), yy + Math.sin(a) * wid * 0.1,
+        Math.max(1.6, wid * 0.045), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Storm cap cloud, lighter and flatter than before.
+    ctx.fillStyle = 'rgba(44,52,84,0.72)';
+    for (const [ox, rr] of [[-0.62, 0.5], [0, 0.72], [0.62, 0.54]]) {
+      ctx.beginPath();
+      ctx.ellipse(top.x + ox * wid, top.y - wid * 0.08, wid * rr, wid * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     if (Math.sin(time * 7 + storm.index * 13) > 0.93) {
@@ -543,6 +617,109 @@ function drawStormCells(ctx, s, project, time) {
       ctx.stroke();
     }
   }
+}
+
+// Parcel-drop bullseyes on the ground: red/white rings, a flag whose
+// pennant streams with the gust, and a light pillar on the next one.
+function drawDrops(ctx, s, project, time) {
+  const next = s.route.drops.find((d) => !d.done);
+  for (const d of s.route.drops) {
+    const p = project(d.x, d.y + 2, d.z);
+    if (!p || p.f > 5200) continue;
+    const r = clamp(d.radius * p.scale, 5, 190);
+    if (d === next) {
+      const top = project(d.x, d.y + 330, d.z);
+      if (top) {
+        const grad = ctx.createLinearGradient(0, top.y, 0, p.y);
+        grad.addColorStop(0, 'rgba(255,90,90,0)');
+        grad.addColorStop(1, 'rgba(255,90,90,0.4)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(p.x - r * 0.1, top.y, r * 0.2, p.y - top.y);
+      }
+    }
+    const rings = d.done
+      ? ['rgba(81,224,122,0.85)', 'rgba(255,255,255,0.85)', 'rgba(81,224,122,0.9)']
+      : ['rgba(228,57,70,0.9)', 'rgba(255,255,255,0.92)', 'rgba(228,57,70,0.95)'];
+    rings.forEach((colour, i) => {
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, r * (1 - i * 0.3), r * 0.34 * (1 - i * 0.3), 0, 0, Math.PI * 2);
+      ctx.fillStyle = colour;
+      ctx.fill();
+    });
+    ctx.fillStyle = d.done ? '#1d7a3a' : '#c1121f';
+    ctx.font = `900 ${clamp(r * 0.34, 9, 30)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(d.done ? '✓' : '✉', p.x, p.y + clamp(r * 0.12, 3, 10));
+    // Flag pole + pennant streaming in the gust direction.
+    const poleH = clamp(120 * p.scale, 12, 110);
+    ctx.strokeStyle = '#3a3f47';
+    ctx.lineWidth = Math.max(2, r * 0.035);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - poleH); ctx.stroke();
+    const flutter = Math.sin(time * 9 + d.index * 3) * poleH * 0.06;
+    ctx.fillStyle = '#ffd60a';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - poleH);
+    ctx.lineTo(p.x + s.gustDir * poleH * 0.52, p.y - poleH * 0.9 + flutter);
+    ctx.lineTo(p.x, p.y - poleH * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    if (p.f < 2600) {
+      ctx.font = `800 ${clamp(17 * p.scale, 10, 19)}px system-ui, sans-serif`;
+      const label = d.done ? `${d.name} ✓` : `DROP ✉ ${d.name} — X`;
+      const tw = ctx.measureText(label).width + 16;
+      ctx.fillStyle = 'rgba(9,25,42,0.78)';
+      ctx.beginPath();
+      ctx.roundRect(p.x - tw / 2, p.y - poleH - 34, tw, 24, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, p.x, p.y - poleH - 17);
+    }
+  }
+}
+
+// Parcels under parachutes (falling) and landed parcels on the ground.
+function drawParcels(ctx, s, project, time) {
+  const drawOne = (p, falling) => {
+    const q = project(p.x, p.y, p.z);
+    if (!q || q.f > 4200) return;
+    const r = clamp(26 * q.scale, 6, 44);
+    if (falling) {
+      const sway = Math.sin(time * 2.2 + p.x * 0.01) * r * 0.24;
+      // Striped canopy.
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = k % 2 ? '#f4f1e8' : '#e4572e';
+        ctx.beginPath();
+        ctx.ellipse(q.x + sway, q.y - r * 1.7, r * (1 - Math.abs(k - 2) * 0.16), r * 0.62,
+          0, Math.PI + k * Math.PI / 5, Math.PI + (k + 1) * Math.PI / 5);
+        ctx.lineTo(q.x + sway, q.y - r * 1.7);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(40,36,32,0.75)';
+      ctx.lineWidth = Math.max(1, r * 0.05);
+      for (const ox of [-0.85, -0.3, 0.3, 0.85]) {
+        ctx.beginPath();
+        ctx.moveTo(q.x + sway + ox * r, q.y - r * 1.62);
+        ctx.lineTo(q.x, q.y - r * 0.42);
+        ctx.stroke();
+      }
+    }
+    // The parcel box itself, tape cross on top.
+    ctx.fillStyle = '#c98f4e';
+    ctx.fillRect(q.x - r * 0.52, q.y - r * 0.42, r * 1.04, r * 0.84);
+    ctx.strokeStyle = '#8a5a24';
+    ctx.lineWidth = Math.max(1, r * 0.07);
+    ctx.strokeRect(q.x - r * 0.52, q.y - r * 0.42, r * 1.04, r * 0.84);
+    ctx.beginPath();
+    ctx.moveTo(q.x, q.y - r * 0.42); ctx.lineTo(q.x, q.y + r * 0.42);
+    ctx.stroke();
+    ctx.fillStyle = '#12304d';
+    ctx.font = `900 ${Math.max(8, r * 0.52)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('✉', q.x, q.y + r * 0.2);
+  };
+  for (const p of s.landedParcels) drawOne(p, false);
+  for (const p of s.falling) drawOne(p, true);
 }
 
 // Wind streaks racing past the canopy in the gust's direction, plus
@@ -700,6 +877,53 @@ export function drawPlane(ctx, w, h, s, time) {
   ctx.restore();
   ctx.beginPath(); ctx.arc(0, -92, 13, 0, Math.PI * 2);
   ctx.fillStyle = '#ffd60a'; ctx.fill();
+  // Wing struts, aileron hinge lines and mail roundels: built, not flat.
+  ctx.strokeStyle = 'rgba(90,40,20,0.65)';
+  ctx.lineWidth = 5;
+  for (const side of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(side * 30, 66); ctx.lineTo(side * 150, 34); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(side * 30, 66); ctx.lineTo(side * 205, 40); ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(120,50,25,0.55)';
+    ctx.beginPath(); ctx.moveTo(side * 120, 16); ctx.lineTo(side * 126, 44); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(side * 185, 22); ctx.lineTo(side * 190, 48); ctx.stroke();
+    ctx.strokeStyle = 'rgba(90,40,20,0.65)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(side * 158, 31, 17, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff6dd';
+    ctx.fill();
+    ctx.fillStyle = '#12304d';
+    ctx.font = '900 17px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('✉', side * 158, 37);
+  }
+  // Blinking nav lights on the wingtips.
+  const blink = Math.sin(time * 6) > 0.2;
+  ctx.fillStyle = blink ? '#ff3b30' : 'rgba(255,59,48,0.35)';
+  ctx.beginPath(); ctx.arc(-258, 40, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = blink ? '#30d158' : 'rgba(48,209,88,0.35)';
+  ctx.beginPath(); ctx.arc(258, 40, 7, 0, Math.PI * 2); ctx.fill();
+  // Exhaust puffs trailing the cowling.
+  for (let k = 0; k < 4; k++) {
+    const f = ((time * 1.7 + k * 0.25) % 1);
+    ctx.fillStyle = `rgba(240,244,248,${0.34 * (1 - f)})`;
+    ctx.beginPath();
+    ctx.arc(-38 - f * 26, -46 + f * 96, 5 + f * 13, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Next parcel slung under the belly, ready for the X key.
+  if (s.parcels > 0) {
+    ctx.fillStyle = '#c98f4e';
+    ctx.fillRect(-21, 128, 42, 30);
+    ctx.strokeStyle = '#8a5a24';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-21, 128, 42, 30);
+    ctx.beginPath(); ctx.moveTo(0, 128); ctx.lineTo(0, 158); ctx.stroke();
+    ctx.fillStyle = '#12304d';
+    ctx.font = '900 16px system-ui, sans-serif';
+    ctx.fillText('✉', 0, 150);
+  }
   // Fixed gear with spats.
   ctx.strokeStyle = '#3a3f47';
   ctx.lineWidth = 8;
@@ -842,7 +1066,7 @@ export function drawHud(ctx, w, h, s, ui) {
   ctx.closePath(); ctx.fill();
 
   // Left: district, cargo, ring pips.
-  panel(ctx, 12, 10, 248, 104);
+  panel(ctx, 12, 10, 248, 128);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd60a';
   ctx.font = '900 19px system-ui, sans-serif';
@@ -859,6 +1083,8 @@ export function drawHud(ctx, w, h, s, ui) {
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 14px system-ui, sans-serif';
   ctx.fillText(`RINGS ${s.ringIndex}/12 · ★ ${s.stars}/6`, 26, 104);
+  ctx.fillStyle = '#ffb3ab';
+  ctx.fillText(`✉ DROPS ${s.dropsDone}/4 · parcels ${s.parcels} (X)`, 26, 126);
 
   // Right: fuel, hull, throttle, gust direction.
   panel(ctx, w - 224, 10, 212, 124);
@@ -942,7 +1168,7 @@ export function drawHud(ctx, w, h, s, ui) {
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText(ui.camera === 'cockpit' ? 'C chase view · P pause · M mute' : 'C cockpit · P pause · M mute', 16, h - 14);
+  ctx.fillText(ui.camera === 'cockpit' ? 'C chase view · X drop parcel · P pause · M mute' : 'C cockpit · X drop parcel · P pause · M mute', 16, h - 14);
 }
 
 export function drawScene(ctx, w, h, s, ui, time) {
@@ -958,7 +1184,9 @@ export function drawScene(ctx, w, h, s, ui, time) {
   drawRunway(ctx, s, project, time);
   drawStormCells(ctx, s, project, time);
   drawRings(ctx, s, project, time);
+  drawDrops(ctx, s, project, time);
   drawMailStars(ctx, s, project, time);
+  drawParcels(ctx, s, project, time);
   drawClouds(ctx, s, project);
   drawContrails(ctx, s, project);
   drawWindAndWeather(ctx, w, h, s, time);

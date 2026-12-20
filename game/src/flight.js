@@ -22,6 +22,11 @@ export function newSortie(districtIndex) {
     score: 0,
     combo: 0,
     stars: 0,
+    parcels: 4,
+    dropsDone: 0,
+    falling: [],
+    landedParcels: [],
+    dropCooldown: 0,
     burst: 0,
     ringIndex: 0,
     gustDir: 1,
@@ -110,6 +115,7 @@ export function stepFlight(s, input, dt) {
 
   checkRing(s);
   checkStarsAndStorms(s, dt);
+  stepParcels(s, input, dt);
   checkGround(s, dt);
   return s;
 }
@@ -181,6 +187,61 @@ function checkStarsAndStorms(s, dt) {
       }
     }
   }
+}
+
+// Parcel drops: X releases a mail parcel under a parachute. It keeps
+// the plane's forward speed, sinks at parachute rate and drifts with
+// the standing gust — so a drop right after a ring flip drifts the
+// other way. Land it inside a bullseye for +250 (bullseye +150 more).
+function stepParcels(s, input, dt) {
+  s.dropCooldown = Math.max(0, s.dropCooldown - dt);
+  if (input.drop && s.parcels > 0 && s.dropCooldown <= 0) {
+    s.parcels -= 1;
+    s.dropCooldown = 1.4;
+    s.falling.push({
+      x: s.pos.x, y: s.pos.y - 8, z: s.pos.z,
+      vx: Math.sin(s.heading) * s.speed * 0.34,
+      vz: Math.cos(s.heading) * s.speed * 0.34,
+      vy: -4,
+    });
+    say(s, `Parcel away! ${s.parcels} left — watch the gust drift it.`);
+  }
+  for (const p of s.falling) {
+    p.vy = Math.max(p.vy - 70 * dt, -38);
+    p.vx += Math.cos(s.heading) * s.gustDir * 9 * dt;
+    p.vz += -Math.sin(s.heading) * s.gustDir * 9 * dt;
+    p.vx *= (1 - dt * 1.15);
+    p.vz *= (1 - dt * 1.15);
+    p.x += p.vx * dt;
+    p.z += p.vz * dt;
+    p.y += p.vy * dt;
+    const ground = terrainHeight(s.districtIndex, p.x, p.z);
+    if (p.y <= ground + 3) {
+      p.y = ground + 3;
+      p.landed = true;
+      s.landedParcels.push(p);
+      let best = null;
+      let bestDist = Infinity;
+      for (const d of s.route.drops) {
+        if (d.done) continue;
+        const dist = Math.hypot(p.x - d.x, p.z - d.z);
+        if (dist < bestDist) { bestDist = dist; best = d; }
+      }
+      if (best && bestDist <= best.radius) {
+        best.done = true;
+        s.dropsDone += 1;
+        const bullseye = bestDist <= 42;
+        const points = 250 + (bullseye ? 150 : 0);
+        s.score += points;
+        s.fuel = Math.min(100, s.fuel + 5);
+        say(s, `${bullseye ? 'BULLSEYE' : 'Delivered'} at ${best.name}! +${points} (${s.dropsDone}/4 drops)`);
+      } else {
+        s.score += 25;
+        say(s, 'Parcel down in the rough — +25, aim upwind of the bullseye.');
+      }
+    }
+  }
+  s.falling = s.falling.filter((p) => !p.landed);
 }
 
 function checkGround(s, dt) {
